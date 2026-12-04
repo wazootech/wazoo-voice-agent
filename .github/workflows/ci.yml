@@ -23,4 +23,7 @@ jobs:
       - name: Syntax check
         run: |
           node --check voice-agent.mjs
+          node --check world.mjs
           node --check scripts/seed.mjs
+      - name: Test
+        run: npm test

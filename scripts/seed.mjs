@@ -2,12 +2,10 @@
 // Idempotent: fixed IRIs, so re-running writes the same triples.
 // Usage: platform secrets run -- node scripts/seed.mjs   (or export the env vars yourself)
 // Requires WORLDS_TOKEN and WORLD_ID.
-import { createClient, importWorld, reindexWorld } from "@wazootech/worlds-client";
+import { importWorld, reindexWorld } from "@wazootech/worlds-client";
+import { createWorldClient, dataOf } from "../world.mjs";
 
-const client = createClient({
-  baseUrl: "https://data.wazoo.dev",
-  auth: process.env.WORLDS_TOKEN,
-});
+const client = createWorldClient();
 const worldId = process.env.WORLD_ID;
 
 const turtle = `@prefix demo: <https://demo.wazoo.dev/> .
@@ -44,13 +42,15 @@ demo:memorybench a demo:Project ;
   demo:managedBy demo:ethan .
 `;
 
-const imported = await importWorld({
-  client,
-  path: { worldId },
-  body: { data: turtle, contentType: "text/turtle" },
-});
-console.log(`imported quads: ${imported.data?.imported?.quads ?? imported.data?.quads ?? "?"}`);
+const { imported } = dataOf(
+  await importWorld({
+    client,
+    path: { worldId },
+    body: { data: turtle, contentType: "text/turtle" },
+  }),
+);
+console.log(`imported quads: ${imported.quads}`);
 
 // Keyword search reads the chunk index; it stays empty until reindex runs.
-await reindexWorld({ client, path: { worldId } });
+dataOf(await reindexWorld({ client, path: { worldId } }));
 console.log("reindexed");

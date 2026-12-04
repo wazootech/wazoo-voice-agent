@@ -11,34 +11,12 @@ import { deepseek } from "@ai-sdk/deepseek";
 import { createRecallTools } from "@wazootech/tools";
 
 // ---------- the world (hosted data plane) ----------------------------------
-import { createClient, searchWorld, sparqlWorld } from "@wazootech/worlds-client";
+import { createWorldClient, hostedWorld } from "./world.mjs";
 
 const worldId = process.env.WORLD_ID;
-const hostedClient = createClient({
-  baseUrl: "https://data.wazoo.dev",
-  auth: process.env.WORLDS_TOKEN,
+const recall = createRecallTools({
+  client: hostedWorld(createWorldClient(), worldId),
 });
-
-const hosted = {
-  search: async ({ query, topK, minScore }, { signal } = {}) => {
-    const response = await searchWorld({
-      client: hostedClient,
-      path: { worldId },
-      body: { query, limit: topK, minScore },
-      signal,
-    });
-    return response.data;
-  },
-  sparql: async ({ query }) => {
-    const response = await sparqlWorld({
-      client: hostedClient,
-      path: { worldId },
-      body: { query },
-    });
-    return { kind: "select", data: response.data };
-  },
-};
-const recall = createRecallTools({ client: hosted });
 
 // retrieve-then-speak: deterministic recall pre-pass, then a tool-less
 // streaming answer. The tool loop below is the fallback when retrieval
@@ -237,7 +215,9 @@ function agentStream(question) {
       "relations) and searchWorld for fuzzy lookups; searchWorld matches " +
       "exact text inside literals, so use short distinctive words from " +
       "the question. Never announce a lookup, never say 'let me check'. " +
-      "When tools return nothing, say you could not find it. Answer in " +
+      "When tools return nothing, say you could not find it. When a tool " +
+      "fails, say you could not look it up right now, not that it does not " +
+      "exist. Answer in " +
       "two or three short spoken sentences. No markdown.",
     tools: recall,
     stopWhen: stepCountIs(3),
