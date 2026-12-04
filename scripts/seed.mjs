@@ -2,7 +2,7 @@
 // Idempotent: fixed IRIs, so re-running writes the same triples.
 // Usage: platform secrets run -- node scripts/seed.mjs   (or export the env vars yourself)
 // Requires WORLDS_TOKEN and WORLD_ID.
-import { createClient, importWorld, reindexWorld } from "@worlds/client";
+import { createClient, importWorld, reindexWorld } from "@wazootech/worlds-client";
 
 const client = createClient({
   baseUrl: "https://data.wazoo.dev",

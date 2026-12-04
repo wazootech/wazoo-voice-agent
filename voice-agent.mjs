@@ -8,10 +8,10 @@ import { createWriteStream } from "node:fs";
 import { AssemblyAI } from "assemblyai";
 import { streamText, stepCountIs } from "ai";
 import { deepseek } from "@ai-sdk/deepseek";
-import { createRecallTools } from "@wazoo/tools";
+import { createRecallTools } from "@wazootech/tools";
 
 // ---------- the world (hosted data plane) ----------------------------------
-import { createClient, searchWorld, sparqlWorld } from "@worlds/client";
+import { createClient, searchWorld, sparqlWorld } from "@wazootech/worlds-client";
 
 const worldId = process.env.WORLD_ID;
 const hostedClient = createClient({
