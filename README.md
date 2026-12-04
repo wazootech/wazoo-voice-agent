@@ -3,7 +3,7 @@
 A voice agent that answers from a Wazoo world: AssemblyAI streaming STT, a
 retrieval pre-pass against the world while you are still speaking, then a
 streamed DeepSeek answer spoken through AssemblyAI streaming TTS. If keyword
-retrieval finds nothing, it falls back to a tool loop with `@wazoo/tools`.
+retrieval finds nothing, it falls back to a tool loop with `@wazootech/tools`.
 
 It holds one TTS session across turns and keeps the last three exchanges in
 context, so follow-ups like "And what does he manage?" resolve the pronoun
