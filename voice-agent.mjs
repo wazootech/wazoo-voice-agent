@@ -1,17 +1,17 @@
 // Wazoo voice agent: streaming STT -> LLM with Worlds recall tools -> streaming TTS.
-// Run: platform secrets run -- node voice-agent.mjs <16kHz-wav> [more.wav ...]
+// Run: node voice-agent.mjs <16kHz PCM file> [more files ...]
 // Each file is one conversation turn, in order.
 // (mic version: same loop with a real capture source; file input lets it run
 //  anywhere, which is also how the guide's smoke test works.)
 import { readFile } from "node:fs/promises";
 import { createWriteStream } from "node:fs";
-import { AssemblyAI } from "assemblyai";
 import { streamText, stepCountIs } from "ai";
 import { deepseek } from "@ai-sdk/deepseek";
 import { createRecallTools } from "@wazootech/tools";
 
 // ---------- the world (hosted data plane) ----------------------------------
 import { createWorldClient, hostedWorld } from "./world.mjs";
+import { createSpeechClient, listen, Voice } from "./speech.mjs";
 
 const worldId = process.env.WORLD_ID;
 const recall = createRecallTools({
@@ -225,111 +225,53 @@ function agentStream(question) {
   });
 }
 
-// sentence split for early playback
-function sentences(text) {
-  return text
-    .replace(/\n+/g, " ")
-    .match(/[^.!?]+[.!?]*/g)
-    ?.map((s) => s.trim())
-    .filter(Boolean) ?? [text];
-}
-
-// ---------- assemblyai legs -------------------------------------------------
-const client = new AssemblyAI({ apiKey: process.env.ASSEMBLYAI_API_KEY });
-
-async function speak(session, text, out) {
-  const t = Date.now();
-  let first = 0;
-  // chunk destination is `out` in the caller's scope
-  for await (const chunk of session.speak(text)) {
-    if (!first) first = Date.now();
-    out.write(chunk); // 24 kHz s16le mono PCM
-  }
-  return first ? first - t : 0;
-}
-
 // ---------- run one turn end to end ----------------------------------------
 const clips = process.argv.slice(2);
 if (clips.length === 0) {
-  console.error("usage: node voice-agent.mjs <16kHz wav> [more.wav ...]");
+  console.error("usage: node voice-agent.mjs <16kHz pcm> [more.pcm ...]");
   process.exit(1);
 }
 
 const out = createWriteStream("answer.pcm");
-let firstAudio = 0;
-
-async function freshSession() {
-  const tok = await client.tts.createTemporaryToken({ expires_in_seconds: 120 });
-  const sess = client.tts.session({ token: tok, voiceId: "aai-jane", language: "english" });
-  await sess.connect();
-  return sess;
-}
-
-// Speak one sentence, reconnecting if the session dropped.
-async function speakOrReconnect(currentRef, text) {
-  try {
-    return await speak(currentRef.current, text, out);
-  } catch {
-    console.error("tts session dropped, reconnecting");
-    try { await currentRef.current.close(); } catch {}
-    currentRef.current = await freshSession();
-    return speak(currentRef.current, text, out);
-  }
-}
+const client = createSpeechClient();
+const voice = new Voice(client);
 
 // ---- per-turn pipeline: STT file -> recall -> streamed spoken answer ----
 const history = []; // {question, answer} for conversation context
 
-async function runTurn(wavPath, tts) {
+async function runTurn(pcmPath) {
   const t = Date.now();
-  const sttToken = await client.streaming.createTemporaryToken({
-    expires_in_seconds: 120,
-  });
-  const transcriber = client.streaming.transcriber({
-    speechModel: "universal-3-6-pro",
-    encoding: "pcm_s16le",
-    sampleRate: 16000,
-    connectTimeout: 10000,
-    token: sttToken,
-  });
-
   let prefetch = null;
   let prefetchText = "";
   let prefetchAbort = null;
-  const finals = [];
-  transcriber.on("turn", (turn) => {
-    if (turn.end_of_turn && turn.transcript) {
-      finals.push(turn.transcript);
-    } else if (
-      turn.transcript &&
-      turn.transcript.trim().split(/\s+/).length >= 4
-    ) {
+  const question = listen(client, {
+    keyterm: ["Wazoo"],
+    onPartial(transcript) {
+      if (transcript === prefetchText) return;
+      if (transcript.split(/\s+/).length < 4) return;
       // Supersede: a newer partial aborts the in-flight retrieval and
       // starts a fresh one, so a self-correction ("restart it... actually,
       // reset it") never answers from the first reading.
       if (prefetchAbort) prefetchAbort.abort();
-      prefetchText = turn.transcript.trim();
+      prefetchText = transcript;
       prefetchAbort = new AbortController();
       const mine = prefetchAbort.signal;
       prefetch = retrieve(prefetchText, history, mine).catch(() => null);
-    }
+    },
   });
 
-  await transcriber.connect();
-  const pcm = await readFile(wavPath);
-  const frame = 3200; // ~100ms of 16kHz s16le mono
+  const pcm = await readFile(pcmPath);
+  const frame = 2560; // 80 ms of 16 kHz s16le mono, as Cartesia recommends
   for (let off = 0; off < pcm.length; off += frame) {
-    transcriber.sendAudio(pcm.subarray(off, off + frame));
-    await new Promise((r) => setTimeout(r, 100));
+    question.sendAudio(pcm.subarray(off, off + frame));
+    await new Promise((r) => setTimeout(r, 80));
   }
-  await new Promise((r) => setTimeout(r, 400));
-  await transcriber.close();
-  if (finals.length === 0) {
-    console.error("no final turn arrived");
+  const finalText = await question.finish();
+  if (!finalText) {
+    console.error("no speech was heard");
     process.exit(1);
   }
 
-  const finalText = finals.join(" ").trim();
   console.error(`turn heard (${Date.now() - t}ms): "${finalText}"`);
 
   // Recall: reuse prefetch unless the final transcript changed materially.
@@ -369,26 +311,16 @@ async function runTurn(wavPath, tts) {
     result = agentStream(finalText);
   }
 
-  let pending = "";
-  let answer = "";
-  for await (const delta of result.textStream) {
-    answer += delta;
-    pending += delta;
-    const parts = pending.match(/[^.!?]+[.!?]+\s*/g);
-    if (parts) {
-      const complete = parts.join("");
-      pending = pending.slice(complete.length);
-      for (const s of sentences(complete)) {
-        const latency = await speakOrReconnect(tts, s);
-        if (!firstAudio) {
-          firstAudio = latency;
-          console.error(`first audio (${Date.now() - t}ms)`);
-        }
-      }
+  let firstAudio = 0;
+  const play = (audio) => {
+    if (!firstAudio) {
+      firstAudio = Date.now() - t;
+      console.error(`first audio (${firstAudio}ms)`);
     }
-  }
-  if (pending.trim()) await speakOrReconnect(tts, pending.trim());
-  if (!answer.trim()) {
+    out.write(audio); // 24 kHz s16le mono PCM
+  };
+  let answer = await voice.speak(result.textStream, play);
+  if (!answer) {
     const steps = await result.steps;
     const digest = JSON.stringify(
       steps.flatMap((st) => st.toolResults ?? []).map((r) => r.output),
@@ -403,32 +335,14 @@ async function runTurn(wavPath, tts) {
         "sentences. No markdown.\n\nTool results: " + digest,
       prompt: finalText,
     });
-    pending = "";
-    for await (const delta of followup.textStream) {
-      answer += delta;
-      pending += delta;
-      const parts = pending.match(/[^.!?]+[.!?]+\s*/g);
-      if (parts) {
-        const complete = parts.join("");
-        pending = pending.slice(complete.length);
-        for (const s of sentences(complete)) {
-          const latency = await speakOrReconnect(tts, s);
-          if (!firstAudio) {
-            firstAudio = latency;
-            console.error(`first audio (${Date.now() - t}ms)`);
-          }
-        }
-      }
-    }
-    if (pending.trim()) await speakOrReconnect(tts, pending.trim());
+    answer = await voice.speak(followup.textStream, play);
   }
   console.error(`turn done (${Date.now() - t}ms): "${answer}"`);
   history.push({ question: finalText, answer });
 }
 
-const currentRef = { current: await freshSession() };
 for (const clip of clips) {
-  await runTurn(clip, currentRef);
+  await runTurn(clip);
 }
-try { await currentRef.current.close(); } catch {}
-console.error(`done: first audio +${firstAudio}ms`);
+voice.close();
+out.end();
