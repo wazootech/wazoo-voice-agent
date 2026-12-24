@@ -10,36 +10,38 @@ const worldId = process.env.WORLD_ID;
 
 const turtle = `@prefix demo: <https://demo.wazoo.dev/> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix schema: <https://schema.org/> .
+@prefix wazoo: <https://schema.wazoo.dev/> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 
-demo:ethan a demo:Person ;
+demo:ethan a schema:Person ;
   rdfs:label "Ethan Davidson" ;
-  demo:role "Founder" .
+  schema:jobTitle "Founder" .
 
-demo:wazoo a demo:Project ;
+demo:wazoo a schema:Project ;
   rdfs:label "Wazoo" ;
   rdfs:description "World models as a service for AI agents" ;
-  demo:managedBy demo:ethan .
+  wazoo:owner demo:ethan .
 
-demo:worlds a demo:Project ;
+demo:worlds a schema:Project ;
   rdfs:label "Worlds" ;
   rdfs:description "The RDF data plane: worlds store facts, hybrid search, and SPARQL" ;
-  demo:managedBy demo:ethan .
+  wazoo:owner demo:ethan .
 
-demo:docs a demo:Project ;
+demo:docs a schema:Project ;
   rdfs:label "docs.wazoo.dev" ;
   rdfs:description "The documentation site for Wazoo" ;
-  demo:managedBy demo:ethan .
+  wazoo:owner demo:ethan .
 
-demo:sparql-engine a demo:Project ;
+demo:sparql-engine a schema:Project ;
   rdfs:label "SPARQL Engine" ;
   rdfs:description "A zero-dependency SPARQL 1.1 and 1.2 engine" ;
-  demo:managedBy demo:ethan .
+  wazoo:owner demo:ethan .
 
-demo:memorybench a demo:Project ;
+demo:memorybench a schema:Project ;
   rdfs:label "Wazoo Memorybench" ;
   rdfs:description "A benchmark for agent memory systems" ;
-  demo:managedBy demo:ethan .
+  wazoo:owner demo:ethan .
 `;
 
 const { imported } = dataOf(
