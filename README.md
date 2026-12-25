@@ -2,7 +2,7 @@
 
 A voice agent that answers from a Wazoo world: AssemblyAI streaming STT, a
 retrieval pre-pass against the world while you are still speaking, then a
-streamed DeepSeek answer spoken through AssemblyAI streaming TTS. If keyword
+streamed OpenAI answer spoken through AssemblyAI streaming TTS. If keyword
 retrieval finds nothing, it falls back to a tool loop with `@wazootech/tools`.
 
 It holds one TTS session across turns and keeps the last three exchanges in
@@ -14,7 +14,7 @@ against its own previous answer.
 ```sh
 npm install
 export ASSEMBLYAI_API_KEY=...   # also used for STT and TTS
-export DEEPSEEK_API_KEY=...     # the answering model
+export OPENAI_API_KEY=...       # the answering model; needs write access to Responses
 export WORLDS_TOKEN=wzw_...     # world token (mint from api.wazoo.dev)
 export WORLD_ID=w_...           # the world to recall from
 
@@ -44,7 +44,8 @@ The pipeline is retrieve-then-speak rather than answer-then-speak:
   ends. The tool loop only runs when retrieval came up empty.
 - If a TTS session drops mid-reply, it reconnects and keeps speaking.
 
-Measured against a hosted world (keyword-only recall, deepseek-v4-flash):
+Measured against a hosted world with the earlier model, DeepSeek V4 Flash, and
+keyword-only recall:
 the first spoken word lands 10 to 20 seconds after the question ends,
 dominated by backend search-call variance (0.7 to 8 seconds per call
 observed). Follow-up turns reuse prefetch and land sooner. Enabling

@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { createWriteStream } from "node:fs";
 import { AssemblyAI } from "assemblyai";
 import { streamText, stepCountIs } from "ai";
-import { deepseek } from "@ai-sdk/deepseek";
+import { openai } from "@ai-sdk/openai";
 import { createRecallTools } from "@wazootech/tools";
 
 // ---------- the world (hosted data plane) ----------------------------------
@@ -191,14 +191,23 @@ const STOPWORDS = new Set([
   "with", "that", "this", "from", "about", "into", "list", "tell",
 ]);
 
+// The answering model. It thinks before it answers by default, which would
+// delay the first spoken word, so reasoning is off.
+const answering = {
+  model: openai("gpt-6-luna"),
+  providerOptions: { openai: { reasoningEffort: "none" } },
+};
+
 function answerStream(question, factsBlock) {
   return streamText({
-    model: deepseek("deepseek-v4-flash"),
+    ...answering,
     system:
       "You are a voice agent answering from a Wazoo knowledge world. " +
       "Answer ONLY from the facts below (N-Triples: subject predicate " +
       "object; rdfs:label gives display names). If the facts do not " +
-      "answer the question, say what is missing. Answer in two or three " +
+      "answer the question, say what is missing. People rarely use the " +
+      "facts' exact words: whoever manages or runs a project is its owner, " +
+      "so just give the name. Answer in two or three " +
       "short spoken sentences. No markdown.\n\n" + factsBlock,
     prompt: question,
   });
@@ -207,7 +216,7 @@ function answerStream(question, factsBlock) {
 // ---------- agent loop fallback --------------------------------------------
 function agentStream(question) {
   return streamText({
-    model: deepseek("deepseek-v4-flash"),
+    ...answering,
     system:
       "You are a voice agent answering spoken questions from a Wazoo " +
       "knowledge world. Use the tools to ground your answer: try " +
@@ -395,7 +404,7 @@ async function runTurn(wavPath, tts) {
     ).slice(0, 4000);
     console.error("no spoken text after tool rounds; summarizing");
     const followup = streamText({
-      model: deepseek("deepseek-v4-flash"),
+      ...answering,
       system:
         "You are a voice agent. A tool loop gathered facts from a Wazoo " +
         "knowledge world but produced no answer text. Answer the original " +
