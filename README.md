@@ -2,7 +2,7 @@
 
 A voice agent that answers from a Wazoo world. Cartesia Ink 2 turns your speech
 into text, and a retrieval pre-pass searches the world while you are still
-speaking. DeepSeek then streams an answer, and Cartesia Sonic 3.6 speaks it. If
+speaking. OpenAI then streams an answer, and Cartesia Sonic 3.6 speaks it. If
 keyword retrieval finds nothing, it falls back to a tool loop with
 `@wazootech/tools`.
 
@@ -15,7 +15,7 @@ against its own previous answer.
 ```sh
 npm install
 export CARTESIA_API_KEY=...     # speech to text and text to speech
-export DEEPSEEK_API_KEY=...     # the answering model
+export OPENAI_API_KEY=...       # the answering model; needs write access to Responses
 export WORLDS_TOKEN=wzw_...     # world token (mint from api.wazoo.dev)
 export WORLD_ID=w_...           # the world to recall from
 
@@ -41,7 +41,7 @@ The pipeline is retrieve-then-speak rather than answer-then-speak:
   words already kick off keyword retrieval in parallel.
 - Search runs one query per meaningful token (three max, stopwords stripped)
   and merges subjects, then one batched SPARQL query fetches all hits.
-- The answer goes to Cartesia while DeepSeek is still writing it, so playback
+- The answer goes to Cartesia while OpenAI is still writing it, so playback
   can start before the answer is complete. The tool loop only runs when
   retrieval came up empty.
 - If the TTS connection drops between replies, or before a reply is heard, it
