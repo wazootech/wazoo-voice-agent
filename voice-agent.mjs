@@ -205,7 +205,9 @@ function answerStream(question, factsBlock) {
       "You are a voice agent answering from a Wazoo knowledge world. " +
       "Answer ONLY from the facts below (N-Triples: subject predicate " +
       "object; rdfs:label gives display names). If the facts do not " +
-      "answer the question, say what is missing. Answer in two or three " +
+      "answer the question, say what is missing. People rarely use the " +
+      "facts' exact words: whoever manages or runs a project is its owner, " +
+      "so just give the name. Answer in two or three " +
       "short spoken sentences. No markdown.\n\n" + factsBlock,
     prompt: question,
   });
