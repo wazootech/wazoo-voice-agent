@@ -4,9 +4,10 @@
   },
   "dependencies": {
     "@ai-sdk/openai": "4.0.144",
+    "@cartesia/cartesia-js": "6.3.1",
     "@wazootech/tools": "^0.16.14",
     "@wazootech/worlds-client": "^0.8.3",
     "ai": "7.0.163",
-    "assemblyai": "4.42.0"
+    "ws": "8.23.4"
   }
 }
