@@ -25,9 +25,12 @@ export function listen(client, { onPartial = () => {}, keyterm } = {}) {
   const turns = [];
   let open = ""; // the turn that has not ended yet
   let failure = null;
+  let closed = false;
+  // stream() stops listening for errors when the connection closes. Without
+  // this, sending to a closed connection would crash the process.
+  ws.on("error", (error) => (failure ??= error));
   const heard = (async () => {
     for await (const event of ws.stream()) {
-      if (event.type === "error") failure = event.error;
       if (event.type !== "message") continue;
       const { type, transcript = "" } = event.message;
       if (type === "turn.end") {
@@ -38,15 +41,20 @@ export function listen(client, { onPartial = () => {}, keyterm } = {}) {
         onPartial([...turns, open].join(" "));
       }
     }
+    closed = true;
   })();
   return {
     sendAudio: (chunk) => ws.sendRaw(chunk),
     async finish() {
+      const cutOff = closed; // Cartesia never heard the end of the question
       // Makes the server transcribe what it still holds, then close.
       ws.send({ type: "close" });
       await heard;
       const text = [...turns, open].filter(Boolean).join(" ");
-      if (!text && failure) throw failure;
+      if (cutOff || (!text && failure)) {
+        const reason = failure?.message ?? "the connection closed";
+        throw new Error(`Could not hear the question: ${reason}`, { cause: failure });
+      }
       return text;
     },
   };

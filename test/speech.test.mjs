@@ -85,6 +85,8 @@ test("listen joins the turns and reports the transcript as it grows", async () =
   const [{ url, audio }] = connections;
   assert.equal(url.pathname, "/stt/turns/websocket");
   assert.equal(url.searchParams.get("model"), "ink-2");
+  assert.equal(url.searchParams.get("encoding"), "pcm_s16le");
+  assert.equal(url.searchParams.get("sample_rate"), "16000");
   assert.deepEqual(url.searchParams.getAll("keyterm"), ["Wazoo"]);
   assert.equal(audio, 3200);
 });
@@ -107,6 +109,13 @@ test("speak sends one reply as one context and keeps the connection", async () =
   const contexts = connections[0].messages.map((m) => m.context_id);
   assert.equal(new Set(contexts).size, 2);
   assert.equal(new Set(contexts.slice(0, 3)).size, 1);
+  const { model_id, voice: id, language, output_format } = connections[0].messages[0];
+  assert.deepEqual({ model_id, id, language, output_format }, {
+    model_id: "sonic-3.6",
+    id: "db6b0ed5-d5d3-463d-ae85-518a07d3c2b4",
+    language: "en",
+    output_format: { container: "raw", encoding: "pcm_s16le", sample_rate: 24000 },
+  });
 });
 
 test("speak says nothing when the model wrote nothing", async () => {
@@ -165,5 +174,34 @@ test("speak says why it could not connect", async () => {
 test("listen fails when it could not connect", async () => {
   const client = await cartesia(echo);
   server.close();
-  await assert.rejects(listen(client).finish());
+  await assert.rejects(listen(client).finish(), /Could not hear the question: .+/);
+});
+
+/** Sends audio until well after the connection has closed. */
+async function keepTalking(question) {
+  for (let i = 0; i < 5; i++) {
+    question.sendAudio(Buffer.alloc(2560));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+test("listen says why Cartesia refused, even while audio is still sent", async () => {
+  const client = await cartesia(echo);
+  server.options.verifyClient = (_, answer) => answer(false, 401);
+  const question = listen(client);
+  await keepTalking(question);
+  await assert.rejects(question.finish(), /Could not hear the question: .*401/);
+});
+
+test("listen fails when the connection dropped in the middle of a question", async () => {
+  const client = await cartesia(echo);
+  server.on("connection", (socket) => {
+    socket.send(JSON.stringify({ type: "turn.update", transcript: "Who manages" }));
+    setTimeout(() => socket.terminate(), 50);
+  });
+  const partials = [];
+  const question = listen(client, { onPartial: (t) => partials.push(t) });
+  await keepTalking(question);
+  await assert.rejects(question.finish(), /Could not hear the question/);
+  assert.deepEqual(partials, ["Who manages"]);
 });
